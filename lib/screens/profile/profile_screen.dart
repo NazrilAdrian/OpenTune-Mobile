@@ -256,7 +256,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             children: [
                               Text(
                                 user.username,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w800,
                                   color: Color(0xFF0F0F1A),
@@ -266,7 +266,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 3),
                               Text(
                                 user.email,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 13,
                                   color: Color(0xFF4B5563),
                                   fontFamily: 'Poppins',
