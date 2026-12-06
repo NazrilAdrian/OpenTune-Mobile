@@ -20,16 +20,20 @@ class CustomNavbar extends StatefulWidget {
 
 class _CustomNavbarState extends State<CustomNavbar> {
   int currentIndex = 0;
+  int _contentVersion = 0;
 
   // ============================================================
   // MAIN SCREENS
   // ============================================================
 
   List<Widget> get _screens => [
-        HomeScreen(onProfileTap: _openProfile),
+        HomeScreen(key: ValueKey(_contentVersion), onProfileTap: _openProfile),
         const SearchScreen(),
         const PlaylistScreen(),
-        const ManageScreen(),
+        ManageScreen(
+          key: ValueKey(_contentVersion),
+          onCatalogChanged: () => setState(() => _contentVersion++),
+        ),
       ];
 
   // ============================================================
@@ -44,20 +48,22 @@ class _CustomNavbarState extends State<CustomNavbar> {
     );
   }
 
-  void _openSongUpload() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
+  Future<void> _openSongUpload() async {
+    final uploaded = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => const SongUploadScreen(),
       ),
     );
+    if (uploaded == true && mounted) setState(() => _contentVersion++);
   }
 
-  void _openAlbumUpload() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
+  Future<void> _openAlbumUpload() async {
+    final uploaded = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => const AlbumUploadScreen(),
       ),
     );
+    if (uploaded == true && mounted) setState(() => _contentVersion++);
   }
 
   // ============================================================

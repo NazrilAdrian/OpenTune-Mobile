@@ -402,7 +402,11 @@ class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
                                             AudioServiceRepeatMode.one,
                                           _ => AudioServiceRepeatMode.none
                                         }),
-                                        icon: Icon(Icons.repeat_rounded,
+                                        icon: Icon(
+                                            openTuneAudioHandler.player.loopMode ==
+                                                    LoopMode.one
+                                                ? Icons.repeat_one_rounded
+                                                : Icons.repeat_rounded,
                                             color: openTuneAudioHandler
                                                         .player.loopMode ==
                                                     LoopMode.off

@@ -1,7 +1,8 @@
 import 'dart:math';
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:http/http.dart' as http;
 
 import '../network/supabase_config.dart';
 import '../../features/song_artist_album/repositories/repository_guard.dart';
@@ -19,13 +20,17 @@ enum StorageBucket {
 enum StorageCategory { songs, albums }
 
 class StorageService {
+  static final _http = http.Client();
+
   Future<String> uploadCover(
     Uint8List bytes,
     String fileName, {
     required StorageCategory category,
     int? albumId,
+    void Function(double progress)? onProgress,
   }) {
-    final extension = _extension(fileName, const {'jpg', 'jpeg', 'png', 'webp'});
+    final extension =
+        _extension(fileName, const {'jpg', 'jpeg', 'png', 'webp'});
     final contentType =
         validateFileContent(bytes, StorageBucket.covers, fileName);
     final userId = requireUserId();
@@ -37,7 +42,8 @@ class StorageService {
         : '';
     final path =
         '$userId/${category.name}/$albumFolder${_uniqueName(extension)}';
-    return _upload(StorageBucket.covers, path, bytes, contentType);
+    return _upload(StorageBucket.covers, path, bytes, contentType,
+        onProgress: onProgress);
   }
 
   Future<String> uploadAudio(
@@ -46,6 +52,7 @@ class StorageService {
     required StorageCategory category,
     int? albumId,
     int? trackNumber,
+    void Function(double progress)? onProgress,
   }) {
     final extension = _extension(fileName, const {'mp3', 'm4a', 'wav'});
     final contentType =
@@ -70,7 +77,8 @@ class StorageService {
         ? ''
         : 'track_${trackNumber.toString().padLeft(3, '0')}_';
     final path = '$userId/$folder$trackPrefix${_uniqueName(extension)}';
-    return _upload(StorageBucket.audioFiles, path, bytes, contentType);
+    return _upload(StorageBucket.audioFiles, path, bytes, contentType,
+        onProgress: onProgress);
   }
 
   String getPublicUrl(StorageBucket bucket, String path) {
@@ -113,7 +121,8 @@ class StorageService {
     }
     final objectSegments = segments.skip(prefix.length + 1).toList();
     if (objectSegments.isEmpty || objectSegments.any((part) => part.isEmpty)) {
-      throw const FormatException('URL Storage tidak berisi object path yang valid.');
+      throw const FormatException(
+          'URL Storage tidak berisi object path yang valid.');
     }
     return objectSegments.join('/');
   }
@@ -152,14 +161,44 @@ class StorageService {
     StorageBucket bucket,
     String path,
     Uint8List bytes,
-    String contentType,
-  ) async {
+    String contentType, {
+    void Function(double progress)? onProgress,
+  }) async {
     final publicUrl = getPublicUrl(bucket, path);
-    await SupabaseConfig.client.storage.from(bucket.bucketName).uploadBinary(
-          path,
-          bytes,
-          fileOptions: FileOptions(contentType: contentType, upsert: false),
-        );
+    final uri = Uri.parse('${SupabaseConfig.supabaseUrl}/storage/v1/object/'
+        '${bucket.bucketName}/${path.split('/').map(Uri.encodeComponent).join('/')}');
+    final boundary = 'opentune-${DateTime.now().microsecondsSinceEpoch}';
+    final prefix = utf8.encode('--$boundary\r\n'
+        'Content-Disposition: form-data; name="cacheControl"\r\n\r\n'
+        'max-age=3600\r\n'
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name=""; filename=""\r\n'
+        'Content-Type: $contentType\r\n\r\n');
+    final suffix = utf8.encode('\r\n--$boundary--\r\n');
+    final request = http.StreamedRequest('POST', uri)
+      ..headers.addAll({
+        'apikey': SupabaseConfig.supabasePublishableKey,
+        'Authorization':
+            'Bearer ${SupabaseConfig.client.auth.currentSession!.accessToken}',
+        'Content-Type': 'multipart/form-data; boundary=$boundary',
+        'x-upsert': 'false',
+      })
+      ..contentLength = prefix.length + bytes.length + suffix.length;
+    final responseFuture = _http.send(request);
+    const chunkSize = 64 * 1024;
+    request.sink.add(prefix);
+    for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+      final end = min(offset + chunkSize, bytes.length);
+      request.sink.add(bytes.sublist(offset, end));
+      onProgress?.call(end / bytes.length);
+    }
+    request.sink.add(suffix);
+    await request.sink.close();
+    final response = await responseFuture;
+    final body = await response.stream.bytesToString();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError('Upload Storage gagal (${response.statusCode}): $body');
+    }
     return publicUrl;
   }
 

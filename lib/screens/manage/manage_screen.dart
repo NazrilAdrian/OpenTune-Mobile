@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/services/audio_handler.dart';
 import '../../core/services/storage_service.dart';
 import '../../features/song_artist_album/models/album_model.dart';
 import '../../features/song_artist_album/models/song_model.dart';
@@ -9,7 +10,8 @@ import '../../features/song_artist_album/repositories/song_repository.dart';
 import '../../widgets/opentune_ui.dart';
 
 class ManageScreen extends StatefulWidget {
-  const ManageScreen({super.key});
+  final VoidCallback? onCatalogChanged;
+  const ManageScreen({super.key, this.onCatalogChanged});
 
   @override
   State<ManageScreen> createState() => _ManageScreenState();
@@ -178,6 +180,11 @@ class _ManageScreenState extends State<ManageScreen> {
     try {
       await _songs.deleteSong(song.songId, requireUserId());
       try {
+        await openTuneAudioHandler.removeSongsFromQueue({song.songId});
+      } catch (error) {
+        debugPrint('Could not update player queue after song deletion: $error');
+      }
+      try {
         await _storage.removeObjects(StorageBucket.audioFiles, [song.filePath]);
         if (song.coverPath != null && song.coverPath != song.albumCoverPath) {
           await _storage.removeObjects(StorageBucket.covers, [song.coverPath!]);
@@ -187,6 +194,7 @@ class _ManageScreenState extends State<ManageScreen> {
             'Lagu terhapus dari katalog, tetapi file perlu cleanup manual: $error');
       }
       await _refresh();
+      widget.onCatalogChanged?.call();
     } catch (error) {
       _message('Song gagal dihapus: $error');
     }
@@ -209,6 +217,13 @@ class _ManageScreenState extends State<ManageScreen> {
       }..remove('');
       await _albums.deleteAlbum(album.albumId, owner);
       try {
+        await openTuneAudioHandler.removeSongsFromQueue(
+            matches.single.songs.map((song) => song.songId).toSet());
+      } catch (error) {
+        debugPrint(
+            'Could not update player queue after album deletion: $error');
+      }
+      try {
         await _storage.removeObjects(StorageBucket.audioFiles,
             matches.single.songs.map((song) => song.filePath).toSet().toList());
         await _storage.removeObjects(
@@ -224,6 +239,7 @@ class _ManageScreenState extends State<ManageScreen> {
             'Album dan lagu terhapus dari katalog, tetapi file Storage perlu cleanup manual: $error');
       }
       await _refresh();
+      widget.onCatalogChanged?.call();
     } catch (error) {
       _message('Album gagal dihapus: $error');
     }

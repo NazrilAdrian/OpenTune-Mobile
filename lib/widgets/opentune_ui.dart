@@ -143,6 +143,7 @@ class SongCover extends StatelessWidget {
   }
 
   Widget _imageProvider(String source) {
+    if (source.trim().isEmpty) return _placeholder();
     final uri = Uri.tryParse(source);
     final isNetwork =
         uri != null && (uri.scheme == 'https' || uri.scheme == 'http');

@@ -1,5 +1,4 @@
-import 'package:supabase_flutter/supabase_flutter.dart'
-    show PostgrestException;
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../../core/network/supabase_config.dart';
@@ -7,6 +6,20 @@ import '../models/artist_model.dart';
 import 'repository_guard.dart';
 
 class ArtistRepository {
+  Future<List<ArtistModel>> searchArtists(String query, {int limit = 8}) async {
+    final term = _normalizeName(query);
+    if (term.isEmpty) return [];
+    final rows = await SupabaseConfig.client
+        .from('artists')
+        .select()
+        .ilike('name', '${escapeIlike(term)}%')
+        .order('name', ascending: true)
+        .limit(limit);
+    return rows
+        .map((row) => ArtistModel.fromJson(Map<String, dynamic>.from(row)))
+        .toList();
+  }
+
   Future<ArtistModel?> findArtistByName(String name) async {
     final normalizedName = _normalizeName(name);
     if (normalizedName.isEmpty) {
@@ -50,5 +63,6 @@ class ArtistRepository {
     }
   }
 
-  String _normalizeName(String name) => name.trim().replaceAll(RegExp(r'\s+'), ' ');
+  String _normalizeName(String name) =>
+      name.trim().replaceAll(RegExp(r'\s+'), ' ');
 }

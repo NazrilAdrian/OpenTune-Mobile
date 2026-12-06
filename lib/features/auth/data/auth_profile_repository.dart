@@ -1,6 +1,7 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/audio_handler.dart';
 import '../../../core/network/supabase_config.dart';
 import '../../profile/data/models/user_model.dart';
 
@@ -51,6 +52,7 @@ class AuthProfileRepository {
   }
 
   Future<void> signOut() async {
+    await openTuneAudioHandler.stop();
     await _client.auth.signOut();
   }
 
@@ -132,6 +134,7 @@ class AuthProfileRepository {
   }
 
   Future<void> deleteAccount() async {
+    await openTuneAudioHandler.stop();
     await _client.rpc('delete_own_account');
     await _client.auth.signOut();
   }

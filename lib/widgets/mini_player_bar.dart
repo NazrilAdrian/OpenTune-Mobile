@@ -110,7 +110,11 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
+    return StreamBuilder<MediaItem?>(
+      stream: openTuneAudioHandler.mediaItem,
+      builder: (context, snapshot) => snapshot.data == null
+          ? const SizedBox.shrink()
+          : ColoredBox(
       color: const Color(0xFFF7F8FA),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 18),
@@ -266,6 +270,7 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
           ),
         ),
       ),
+    ),
     );
   }
 }

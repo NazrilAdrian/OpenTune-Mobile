@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/services/audio_handler.dart';
 import '../../widgets/opentune_ui.dart';
 import '../../core/network/supabase_config.dart';
 
@@ -1433,6 +1434,7 @@ class _AdminScreenState extends State<AdminScreen> {
             onPressed: () async {
               Navigator.pop(ctx);
               try {
+                await openTuneAudioHandler.stop();
                 await SupabaseConfig.client.auth.signOut();
               } catch (error) {
                 if (mounted) _message('Gagal logout: $error');

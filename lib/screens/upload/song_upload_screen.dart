@@ -12,6 +12,7 @@ import '../../features/song_artist_album/repositories/artist_repository.dart';
 import '../../features/song_artist_album/repositories/genre_repository.dart';
 import '../../features/song_artist_album/repositories/repository_guard.dart';
 import '../../features/song_artist_album/repositories/song_repository.dart';
+import '../../widgets/upload_autocomplete_field.dart';
 import '../../widgets/opentune_ui.dart';
 
 class SongUploadScreen extends StatefulWidget {
@@ -43,6 +44,7 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
   Uri? _audioUri;
   Object? _genreError;
   bool _busy = false;
+  double _uploadProgress = 0;
 
   @override
   void initState() {
@@ -139,8 +141,10 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
       _showWireframeMessage('Genre gagal dimuat: $_genreError');
       return;
     }
-
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _uploadProgress = 0;
+    });
     final uploadedCovers = <String>[];
     final uploadedAudio = <String>[];
     try {
@@ -162,18 +166,24 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
       final trackNumber = albumId == null
           ? null
           : await _songs.nextTrackNumber(albumId, userId);
+      final coverSize = _coverBytes?.length ?? 0;
+      final totalSize = coverSize + _audioBytes!.length;
 
       if (_coverBytes != null && _coverName != null) {
         uploadedCovers.add(await _storage.uploadCover(
           _coverBytes!,
           _coverName!,
           category: StorageCategory.songs,
+          onProgress: (progress) =>
+              _setUploadProgress(progress * coverSize / totalSize),
         ));
       }
       uploadedAudio.add(await _storage.uploadAudio(
         _audioBytes!,
         _audioName!,
         category: StorageCategory.songs,
+        onProgress: (progress) => _setUploadProgress(
+            (coverSize + progress * _audioBytes!.length) / totalSize),
       ));
 
       await _songs.createSong({
@@ -204,6 +214,10 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
     }
   }
 
+  void _setUploadProgress(double progress) {
+    if (mounted) setState(() => _uploadProgress = progress);
+  }
+
   // ============================================================
   // WIREFRAME MESSAGES
   // ============================================================
@@ -224,35 +238,6 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
   // ============================================================
   // INPUT DECORATION
   // ============================================================
-
-  InputDecoration _dropdownDecoration() {
-    return InputDecoration(
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 12,
-      ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(
-          color: OpenTuneColors.border,
-        ),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(
-          color: OpenTuneColors.border,
-        ),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(
-          color: OpenTuneColors.purple,
-        ),
-      ),
-    );
-  }
 
   // ============================================================
   // MAIN BUILD
@@ -342,8 +327,7 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
                         children: [
                           _coverBytes == null
                               ? const SongCover(
-                                  coverImage:
-                                      'assets/images/covers/setsunarensa_cover.jpg',
+                                  coverImage: '',
                                   width: 155,
                                   height: 155,
                                   radius: 9,
@@ -405,6 +389,7 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
                         fontWeight: FontWeight.w400,
                       ),
                     ),
+                    const SizedBox(height: 15),
 
                     Form(
                       key: _formKey,
@@ -420,10 +405,14 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
                                     : null,
                           ),
                           const SizedBox(height: 15),
-                          WireframeTextField(
+                          UploadAutocompleteField(
+                            controller: _artistController,
                             label: 'Artist',
                             hint: 'Enter artist name',
-                            controller: _artistController,
+                            search: (query) async =>
+                                (await _artists.searchArtists(query))
+                                    .map((artist) => artist.name)
+                                    .toList(),
                             validator: (value) =>
                                 value == null || value.trim().isEmpty
                                     ? 'Nama artis wajib diisi.'
@@ -436,40 +425,55 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
                             controller: _albumController,
                           ),
                           const SizedBox(height: 15),
-                          const Text(
-                            'Genre',
-                            style: TextStyle(
-                              color: OpenTuneColors.text,
-                              fontFamily: 'Poppins',
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                          const Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Genre (Optional)',
+                              style: TextStyle(
+                                color: OpenTuneColors.text,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 7),
                           DropdownButtonFormField<int>(
                             initialValue: _genreId,
                             isExpanded: true,
-                            decoration: _dropdownDecoration(),
-                            menuMaxHeight: 300,
-                            dropdownColor: Colors.white,
-                            style: const TextStyle(
-                              color: OpenTuneColors.text,
-                              fontFamily: 'Poppins',
-                              fontSize: 13,
-                              fontWeight: FontWeight.w400,
-                            ),
-                            items: _genres.map((genre) {
-                              return DropdownMenuItem<int>(
-                                value: genre.genreId,
-                                child: Text(
-                                  genre.name,
-                                  style: const TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontWeight: FontWeight.w400,
-                                  ),
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                            decoration: const InputDecoration(
+                              filled: true,
+                              fillColor: Colors.white,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 13,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.all(Radius.circular(8)),
+                                borderSide: BorderSide(
+                                  color: OpenTuneColors.border,
                                 ),
-                              );
-                            }).toList(),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.all(Radius.circular(8)),
+                                borderSide: BorderSide(
+                                  color: OpenTuneColors.border,
+                                ),
+                              ),
+                            ),
+                            hint: Text(
+                              _genres.isEmpty
+                                  ? 'Genre belum tersedia'
+                                  : 'Pilih genre',
+                            ),
+                            items: _genres
+                                .map((genre) => DropdownMenuItem<int>(
+                                      value: genre.genreId,
+                                      child: Text(genre.name),
+                                    ))
+                                .toList(),
                             onChanged: _busy
                                 ? null
                                 : (value) => setState(() => _genreId = value),
@@ -606,7 +610,9 @@ class _SongUploadScreenState extends State<SongUploadScreen> {
               // ==================================================
 
               _WhitePurpleButton(
-                label: _busy ? 'Uploading…' : 'Upload Song',
+                label: _busy
+                    ? 'Progress upload ${(_uploadProgress * 100).round()}%'
+                    : 'Upload Song',
                 fullWidth: true,
                 onPressed: _busy ? null : _uploadSong,
               ),

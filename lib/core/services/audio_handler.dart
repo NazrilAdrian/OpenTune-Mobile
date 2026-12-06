@@ -60,6 +60,7 @@ class OpenTuneAudioHandler extends BaseAudioHandler
   StreamSubscription<bool>? _shuffleSubscription;
   StreamSubscription<LoopMode>? _loopSubscription;
   int? _lastRecordedSong;
+  bool _updatingQueue = false;
   bool isMuted = false;
 
   Future<void> _init() async {
@@ -76,7 +77,10 @@ class OpenTuneAudioHandler extends BaseAudioHandler
     });
     _indexSubscription = player.currentIndexStream.listen((index) {
       final items = queue.value;
-      if (index != null && index >= 0 && index < items.length) {
+      if (!_updatingQueue &&
+          index != null &&
+          index >= 0 &&
+          index < items.length) {
         mediaItem.add(items[index]);
         _lastRecordedSong = null;
         if (player.playing && player.processingState == ProcessingState.ready) {
@@ -123,6 +127,39 @@ class OpenTuneAudioHandler extends BaseAudioHandler
 
   Future<void> playSong(SongModel song) => playSongs([song]);
 
+  Future<void> removeSongsFromQueue(Set<int> songIds) async {
+    final items = queue.value;
+    final currentIndex = player.currentIndex;
+    if (currentIndex != null &&
+        currentIndex < items.length &&
+        songIds.contains(int.tryParse(items[currentIndex].id))) {
+      await stop();
+      return;
+    }
+
+    final indices = [
+      for (var i = 0; i < items.length; i++)
+        if (songIds.contains(int.tryParse(items[i].id))) i,
+    ];
+    if (indices.isEmpty) return;
+    _updatingQueue = true;
+    try {
+      for (final index in indices.reversed) {
+        await player.removeAudioSourceAt(index);
+      }
+      final remaining = items
+          .where((item) => !songIds.contains(int.tryParse(item.id)))
+          .toList();
+      queue.add(remaining);
+      final index = player.currentIndex;
+      if (index != null && index < remaining.length) {
+        mediaItem.add(remaining[index]);
+      }
+    } finally {
+      _updatingQueue = false;
+    }
+  }
+
   @override
   Future<void> play() async {
     await player.play();
@@ -134,7 +171,10 @@ class OpenTuneAudioHandler extends BaseAudioHandler
   @override
   Future<void> stop() async {
     await player.stop();
-    return super.stop();
+    queue.add(const []);
+    mediaItem.add(null);
+    _lastRecordedSong = null;
+    await super.stop();
   }
 
   @override
