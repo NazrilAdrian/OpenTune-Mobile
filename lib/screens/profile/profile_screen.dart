@@ -1,89 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../features/auth/data/auth_profile_repository.dart';
 import '../../features/profile/data/models/user_model.dart';
+import '../../features/profile/data/profile_activity_repository.dart';
+import '../../features/song_artist_album/models/song_model.dart';
 import '../../widgets/profile_dropdown_button.dart';
+import '../../widgets/opentune_ui.dart';
 import 'edit_profile_screen.dart';
-
-// ─── Dummy Data ───────────────────────────────────────────────────────────────
-
-const List<Map<String, String>> _topArtists = [
-  {
-    'name': 'Radiohead',
-    'role': 'Artist',
-    'img': 'assets/images/covers/radiohead_cover.jpg',
-  },
-  {
-    'name': 'Drake',
-    'role': 'Artist',
-    'img': 'assets/images/covers/drake_cover.jpg',
-  },
-  {
-    'name': 'Joji',
-    'role': 'Artist',
-    'img': 'assets/images/covers/joji_cover.jpg',
-  },
-  {
-    'name': 'Malcolm Todd',
-    'role': 'Artist',
-    'img': 'assets/images/covers/malcolm_todd_cover.jpg',
-  },
-  {
-    'name': 'Marcel',
-    'role': 'Artist',
-    'img': 'assets/images/covers/marcel_cover.jpg',
-  },
-  {
-    'name': 'Daniel Ceaser',
-    'role': 'Artist',
-    'img': 'assets/images/covers/daniel_ceaser_cover.jpg',
-  },
-];
-
-const List<Map<String, String>> _recentlyPlayed = [
-  {
-    'title': 'Paranoid Android',
-    'artist': 'Radiohead',
-    'cover': 'assets/images/covers/paranoid_android_cover.jpg',
-  },
-  {
-    'title': 'Setsunarensa',
-    'artist': 'Radwimps',
-    'cover': 'assets/images/covers/setsunarensa_cover.jpg',
-  },
-  {
-    'title': 'Dramaturgy',
-    'artist': 'Eve',
-    'cover': 'assets/images/covers/dramaturgy_cover.jpg',
-  },
-  {
-    'title': 'ODO',
-    'artist': 'Ado',
-    'cover': 'assets/images/covers/odo_cover.jpg',
-  },
-];
-
-const List<Map<String, String>> _myPlaylists = [
-  {
-    'title': 'Chill Hits',
-    'songs': '18 Songs',
-    'cover': 'assets/images/covers/paranoid_android_cover.jpg',
-  },
-  {
-    'title': 'Rock Classics',
-    'songs': '24 Songs',
-    'cover': 'assets/images/covers/fly_away_cover.jpg',
-  },
-  {
-    'title': 'Focus Flow',
-    'songs': '15 Songs',
-    'cover': 'assets/images/covers/starlight_parade_cover.jpg',
-  },
-  {
-    'title': 'Late Night',
-    'songs': '30 Songs',
-    'cover': 'assets/images/covers/saikai_cover.jpg',
-  },
-];
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -96,26 +18,316 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final _repo = AuthProfileRepository();
+  final _activityRepository = ProfileActivityRepository();
+  late final Future<UserModel?> _profileFuture;
+  late final Future<List<ProfileArtistSummary>> _topArtistsFuture;
+  late final Future<List<SongModel>> _recentlyPlayedFuture;
+  late final Future<List<ProfilePlaylistSummary>> _playlistsFuture;
   int _profileRefreshKey = 0;
 
-  Widget _buildInitialAvatar(String username) {
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = _repo.getCurrentProfile();
+    _topArtistsFuture = _activityRepository.getTopArtistsThisMonth();
+    _recentlyPlayedFuture = _activityRepository.getRecentlyPlayed();
+    _playlistsFuture = _activityRepository.getMyPlaylists();
+  }
+
+  Widget _buildInitialAvatar(String username, {double size = 88}) {
     final trimmedUsername = username.trim();
     final initial = trimmedUsername.isEmpty
         ? '?'
         : trimmedUsername.substring(0, 1).toUpperCase();
     return Container(
-      width: 88,
-      height: 88,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       color: const Color(0xFFE9D5FF),
       child: Text(
         initial,
-        style: const TextStyle(
+        style: TextStyle(
           color: Color(0xFF5634EC),
-          fontSize: 44,
+          fontSize: size * 0.5,
           fontWeight: FontWeight.w700,
           fontFamily: 'Poppins',
         ),
+      ),
+    );
+  }
+
+  Widget _buildTopArtists() {
+    return FutureBuilder<List<ProfileArtistSummary>>(
+      future: _topArtistsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 92,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return _buildActivityMessage(
+            'Gagal memuat top artist: ${snapshot.error}',
+          );
+        }
+        final artists = snapshot.data ?? [];
+        if (artists.isEmpty) {
+          return _buildActivityMessage(
+            'Belum ada lagu yang diputar bulan ini.',
+          );
+        }
+
+        return SizedBox(
+          height: 120,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: artists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 16),
+            itemBuilder: (context, index) {
+              final artist = artists[index];
+              return SizedBox(
+                width: 82,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.1),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: artist.imageUrl == null ||
+                                artist.imageUrl!.isEmpty
+                            ? _buildInitialAvatar(artist.name, size: 68)
+                            : Image.network(
+                                artist.imageUrl!,
+                                width: 68,
+                                height: 68,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _buildInitialAvatar(artist.name, size: 68),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      artist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F0F1A),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                    Text(
+                      '${artist.playCount} plays',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Color(0xFF6B7280),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildRecentlyPlayed() {
+    return FutureBuilder<List<SongModel>>(
+      future: _recentlyPlayedFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 100,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return _buildActivityMessage(
+            'Gagal memuat riwayat putar: ${snapshot.error}',
+          );
+        }
+        final songs = snapshot.data ?? [];
+        if (songs.isEmpty) {
+          return _buildActivityMessage(
+            'Belum ada riwayat putar. Putar lagu untuk mulai mengisi bagian ini.',
+          );
+        }
+
+        return SizedBox(
+          height: 140,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: songs.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (context, index) {
+              final song = songs[index];
+              final cover = song.coverPath ?? song.albumCoverPath ?? '';
+              return SizedBox(
+                width: 104,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SongCover(
+                      coverImage: cover,
+                      width: 104,
+                      height: 90,
+                      radius: 8,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F0F1A),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                    Text(
+                      song.artistName ?? 'Unknown artist',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF6B7280),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMyPlaylists() {
+    return FutureBuilder<List<ProfilePlaylistSummary>>(
+      future: _playlistsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 100,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return _buildActivityMessage(
+            'Gagal memuat playlist dari database: ${snapshot.error}',
+          );
+        }
+        final playlists = snapshot.data ?? [];
+        if (playlists.isEmpty) {
+          return _buildActivityMessage(
+            'Belum ada playlist tersimpan. Modul Playlist saat ini masih menyimpan playlist sementara di aplikasi.',
+          );
+        }
+
+        return SizedBox(
+          height: 140,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: playlists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (context, index) {
+              final playlist = playlists[index];
+              return SizedBox(
+                width: 104,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: playlist.coverUrl == null ||
+                              playlist.coverUrl!.isEmpty
+                          ? _buildPlaylistCoverPlaceholder()
+                          : Image.network(
+                              playlist.coverUrl!,
+                              width: 104,
+                              height: 90,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  _buildPlaylistCoverPlaceholder(),
+                            ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F0F1A),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                    Text(
+                      '${playlist.songCount} songs',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF6B7280),
+                        fontFamily: 'Poppins',
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildActivityMessage(String message) {
+    return SizedBox(
+      height: 76,
+      child: Center(
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Color(0xFF6B7280),
+            fontSize: 12,
+            fontFamily: 'Poppins',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlaylistCoverPlaceholder() {
+    return Container(
+      width: 104,
+      height: 90,
+      color: const Color(0xFFDDD6FE),
+      child: const Icon(
+        Icons.queue_music,
+        color: Color(0xFF7C3AED),
       ),
     );
   }
@@ -181,7 +393,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
       body: FutureBuilder<UserModel?>(
-        future: _repo.getCurrentProfile(),
+        future: _profileFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -355,71 +567,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        SizedBox(
-                          height: 120,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _topArtists.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 16),
-                            itemBuilder: (context, index) {
-                              final artist = _topArtists[index];
-                              return Column(
-                                children: [
-                                  Container(
-                                    width: 68,
-                                    height: 68,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.1),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 3),
-                                        ),
-                                      ],
-                                    ),
-                                    child: ClipOval(
-                                      child: Image.network(
-                                        artist['img']!,
-                                        width: 68,
-                                        height: 68,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Container(
-                                          color: const Color(0xFFE9D5FF),
-                                          child: const Icon(
-                                            Icons.person,
-                                            color: Color(0xFF7C3AED),
-                                            size: 32,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    artist['name']!,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF0F0F1A),
-                                      fontFamily: 'Poppins',
-                                    ),
-                                  ),
-                                  Text(
-                                    artist['role']!,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Color(0xFF6B7280),
-                                      fontFamily: 'Poppins',
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
+                        _buildTopArtists(),
                       ],
                     ),
                   ),
@@ -454,66 +602,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          height: 140,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _recentlyPlayed.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 14),
-                            itemBuilder: (context, index) {
-                              final item = _recentlyPlayed[index];
-                              return SizedBox(
-                                width: 104,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Image.asset(
-                                        item['cover']!,
-                                        width: 104,
-                                        height: 90,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Container(
-                                          width: 104,
-                                          height: 90,
-                                          color: const Color(0xFFE9D5FF),
-                                          child: const Icon(
-                                            Icons.music_note,
-                                            color: Color(0xFF7C3AED),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      item['title']!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF0F0F1A),
-                                        fontFamily: 'Poppins',
-                                      ),
-                                    ),
-                                    Text(
-                                      item['artist']!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF6B7280),
-                                        fontFamily: 'Poppins',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+                        _buildRecentlyPlayed(),
                       ],
                     ),
                   ),
@@ -539,7 +628,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'My Plasylist',
+                          'My Playlist',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -548,66 +637,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          height: 140,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _myPlaylists.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 14),
-                            itemBuilder: (context, index) {
-                              final item = _myPlaylists[index];
-                              return SizedBox(
-                                width: 104,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Image.asset(
-                                        item['cover']!,
-                                        width: 104,
-                                        height: 90,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Container(
-                                          width: 104,
-                                          height: 90,
-                                          color: const Color(0xFFDDD6FE),
-                                          child: const Icon(
-                                            Icons.queue_music,
-                                            color: Color(0xFF7C3AED),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      item['title']!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF0F0F1A),
-                                        fontFamily: 'Poppins',
-                                      ),
-                                    ),
-                                    Text(
-                                      item['songs']!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF6B7280),
-                                        fontFamily: 'Poppins',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+                        _buildMyPlaylists(),
                       ],
                     ),
                   ),
