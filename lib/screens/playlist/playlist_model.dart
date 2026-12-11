@@ -16,8 +16,9 @@ class AppColors {
 class Song {
   final String title;
   final String artist;
+  final String id;
 
-  const Song({required this.title, required this.artist});
+  const Song({required this.title, required this.artist, this.id = ''});
 }
 
 class Playlist {

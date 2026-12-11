@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:audio_service/audio_service.dart';
+
+import '../../core/services/audio_handler.dart';
+import '../../features/song_artist_album/models/song_model.dart';
+import '../../features/song_artist_album/repositories/song_repository.dart';
 
 import 'playlist_detail_screen.dart';
 import 'playlist_model.dart';
 import 'playlist_name_dialog.dart';
+import 'playlist_store.dart';
 
 class PlaylistScreen extends StatefulWidget {
   const PlaylistScreen({super.key});
@@ -15,10 +21,25 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   final _filters = const ['Semua', 'Buatanku', 'Favorit', 'Diunduh'];
   int _selectedFilter = 0;
 
-  /// Awalnya kosong, pengguna yang menambahkan sendiri.
-  final List<Playlist> _playlists = [];
-  int _createdCount = 0;
+  final PlaylistStore _store = PlaylistStore.instance;
+  List<Playlist> get _playlists => _store.playlists;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _store.addListener(_onPlaylistsChanged);
+  }
+
+  @override
+  void dispose() {
+    _store.removeListener(_onPlaylistsChanged);
+    super.dispose();
+  }
+
+  void _onPlaylistsChanged() {
+    if (mounted) setState(() {});
+  }
 
   List<Playlist> get _visiblePlaylists {
     final q = _query.trim().toLowerCase();
@@ -37,18 +58,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     // Batal (null) -> kembali ke halaman seperti semula.
     if (name == null || !mounted) return;
 
-    final style = coverStyles[_createdCount % coverStyles.length];
-    setState(() {
-      _createdCount++;
-      _playlists.insert(
-        0,
-        Playlist(
-          name: name,
-          icon: style.icon,
-          colors: style.colors,
-        ),
-      );
-    });
+    _store.create(name);
 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -76,7 +86,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
           onRename: (newName) => setState(() => playlist.name = newName),
           onDelete: () {
             final name = playlist.name;
-            setState(() => _playlists.removeWhere((p) => p.id == playlist.id));
+            _store.removePlaylist(playlist);
             _showMessage('Playlist "$name" dihapus');
           },
         ),
@@ -98,6 +108,31 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
           content: Text(message),
         ),
       );
+  }
+
+  Future<void> _playLikedSongs() async {
+    final playlist = _store.likedPlaylist;
+    if (playlist == null || playlist.songs.isEmpty) {
+      _showMessage('Belum ada lagu yang disukai');
+      return;
+    }
+    try {
+      final ids = playlist.songs
+          .map((song) => int.tryParse(song.id))
+          .whereType<int>()
+          .toList();
+      final fetched = await SongRepository().getSongsByIds(ids);
+      final byId = {for (final song in fetched) song.songId: song};
+      final ordered = ids.map((id) => byId[id]).whereType<SongModel>().toList();
+      if (ordered.isEmpty) {
+        _showMessage('Lagu yang disukai tidak dapat ditemukan');
+        return;
+      }
+      await openTuneAudioHandler.setShuffleMode(AudioServiceShuffleMode.none);
+      await openTuneAudioHandler.playSongs(ordered);
+    } catch (error) {
+      _showMessage('Gagal memutar lagu yang disukai: $error');
+    }
   }
 
   @override
@@ -273,6 +308,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   }
 
   Widget _buildLikedSongsCard() {
+    final likedCount = _store.likedPlaylist?.songCount ?? 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       child: Container(
@@ -308,22 +344,25 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               ),
             ),
             const SizedBox(width: 14),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Lagu Disukai',
+                  const Text(
+                    'Lagu yang Disukai',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    '0 lagu',
-                    style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 13),
+                    '$likedCount lagu',
+                    style: const TextStyle(
+                      color: Color(0xCCFFFFFF),
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -333,9 +372,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () {
-                  // TODO: putar Lagu Disukai
-                },
+                onTap: _playLikedSongs,
                 child: const SizedBox(
                   width: 44,
                   height: 44,

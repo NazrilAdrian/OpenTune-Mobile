@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:audio_service/audio_service.dart';
 
+import '../../core/services/audio_handler.dart';
+import '../../features/song_artist_album/models/song_model.dart';
+import '../../features/song_artist_album/repositories/song_repository.dart';
+import '../../widgets/mini_player_bar.dart';
 import 'playlist_model.dart';
 import 'playlist_name_dialog.dart';
+import 'playlist_store.dart';
 
 /// Halaman isi playlist (tampilan seperti Spotify, dengan warna tema OpenTune).
 class PlaylistDetailScreen extends StatefulWidget {
@@ -31,6 +37,93 @@ class PlaylistDetailScreen extends StatefulWidget {
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   Playlist get _playlist => widget.playlist;
+
+  Future<void> _addSong() async {
+    final selected = await showModalBottomSheet<SongModel>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _SongSearchSheet(
+        existingSongIds: _playlist.songs
+            .map((song) => int.tryParse(song.id))
+            .whereType<int>()
+            .toSet(),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    if (_playlist.songs.any((song) => song.id == '${selected.songId}')) {
+      _showMessage('Lagu sudah ada di playlist');
+      return;
+    }
+    setState(() => _playlist.songs.add(Song(
+          id: '${selected.songId}',
+          title: selected.title,
+          artist: selected.artistName ?? '',
+        )));
+    _showMessage('"${selected.title}" ditambahkan ke playlist');
+  }
+
+  Future<void> _playPlaylist() async {
+    if (_playlist.songs.isEmpty) {
+      _showMessage('Playlist ini belum memiliki lagu');
+      return;
+    }
+    try {
+      final ids = _playlist.songs
+          .map((song) => int.tryParse(song.id))
+          .whereType<int>()
+          .toList();
+      final fetched = await SongRepository().getSongsByIds(ids);
+      final byId = {for (final song in fetched) song.songId: song};
+      final ordered = ids.map((id) => byId[id]).whereType<SongModel>().toList();
+      if (ordered.isEmpty) {
+        _showMessage('Lagu di playlist tidak dapat ditemukan');
+        return;
+      }
+      await openTuneAudioHandler.setShuffleMode(AudioServiceShuffleMode.none);
+      await openTuneAudioHandler.playSongs(ordered);
+    } catch (error) {
+      _showMessage('Gagal memutar playlist: $error');
+    }
+  }
+
+  Future<void> _playSong(Song song) async {
+    final id = int.tryParse(song.id);
+    if (id == null) {
+      _showMessage('Lagu tidak dapat ditemukan');
+      return;
+    }
+    try {
+      final songs = await SongRepository().getSongsByIds([id]);
+      if (songs.isEmpty) {
+        _showMessage('Lagu tidak dapat ditemukan');
+        return;
+      }
+      await openTuneAudioHandler.playSong(songs.first);
+    } catch (error) {
+      _showMessage('Gagal memutar lagu: $error');
+    }
+  }
+
+  void _removeSong(Song song) {
+    final store = PlaylistStore.instance;
+    final removesLike =
+        _playlist.id == store.likedPlaylist?.id && store.isLiked(song.id);
+    if (!store.removeSongFromPlaylist(_playlist, song)) return;
+    setState(() {});
+    _showMessage(removesLike
+        ? 'Lagu dihapus dan status suka dibatalkan'
+        : 'Lagu dihapus dari playlist');
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
 
   void _comingSoon(String feature) {
     ScaffoldMessenger.of(context)
@@ -119,8 +212,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
               backgroundColor: AppColors.danger,
               foregroundColor: Colors.white,
               elevation: 0,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -199,6 +291,10 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
+      bottomNavigationBar: const SafeArea(
+        top: false,
+        child: MiniPlayerBar(),
+      ),
       body: Stack(
         children: [
           // Latar gradasi dari warna cover, memudar ke warna background
@@ -240,6 +336,8 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         song: songs[index],
                         colors: _playlist.colors,
                         icon: _playlist.icon,
+                        onTap: () => _playSong(songs[index]),
+                        onRemove: () => _removeSong(songs[index]),
                       ),
                       childCount: songs.length,
                     ),
@@ -415,10 +513,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
-              onTap: () {
-                // TODO: putar playlist
-                if (_playlist.songs.isEmpty) _comingSoon('Putar playlist');
-              },
+              onTap: _playPlaylist,
               child: const SizedBox(
                 width: 56,
                 height: 56,
@@ -447,10 +542,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             _ActionChip(
               icon: Icons.add_rounded,
               label: 'Tambahkan',
-              onTap: () {
-                // TODO: tambah lagu ke playlist
-                _comingSoon('Tambah lagu');
-              },
+              onTap: _addSong,
             ),
             const SizedBox(width: 10),
             _ActionChip(
@@ -565,11 +657,15 @@ class _SongTile extends StatelessWidget {
   final Song song;
   final List<Color> colors;
   final IconData icon;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
 
   const _SongTile({
     required this.song,
     required this.colors,
     required this.icon,
+    required this.onTap,
+    required this.onRemove,
   });
 
   @override
@@ -601,13 +697,190 @@ class _SongTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
       ),
-      trailing: const Icon(
-        Icons.more_vert_rounded,
-        color: AppColors.textSecondary,
+      trailing: IconButton(
+        onPressed: onRemove,
+        tooltip: 'Hapus dari playlist',
+        icon: const Icon(
+          Icons.remove_circle_outline_rounded,
+          color: AppColors.textSecondary,
+        ),
       ),
-      onTap: () {
-        // TODO: putar lagu
-      },
+      onTap: onTap,
+    );
+  }
+}
+
+class _SongSearchSheet extends StatefulWidget {
+  final Set<int> existingSongIds;
+
+  const _SongSearchSheet({required this.existingSongIds});
+
+  @override
+  State<_SongSearchSheet> createState() => _SongSearchSheetState();
+}
+
+class _SongSearchSheetState extends State<_SongSearchSheet> {
+  final _repository = SongRepository();
+  final _controller = TextEditingController();
+  List<SongModel> _results = [];
+  bool _loading = true;
+  String? _error;
+  int _searchRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLatestSongs();
+  }
+
+  Future<void> _loadLatestSongs() async {
+    final request = ++_searchRequest;
+    try {
+      final songs = await _repository.getLatestSongs(limit: 30);
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _results = songs;
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _results = [];
+        _loading = false;
+        _error = 'Gagal memuat lagu: $error';
+      });
+    }
+  }
+
+  Future<void> _search(String value) async {
+    final query = value.trim();
+    if (query.isEmpty) {
+      await _loadLatestSongs();
+      return;
+    }
+    final request = ++_searchRequest;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final songs = await _repository.searchSongs(query);
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _results = songs;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _results = [];
+        _loading = false;
+        _error = 'Pencarian gagal: $error';
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.82,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Tambahkan lagu',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    onChanged: _search,
+                    onSubmitted: _search,
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama lagu atau artis',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _controller.text.isEmpty
+                          ? null
+                          : IconButton(
+                              onPressed: () {
+                                _controller.clear();
+                                _search('');
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                      filled: true,
+                      fillColor: AppColors.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
+                ),
+              )
+            else if (!_loading && _results.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(_controller.text.isEmpty
+                      ? 'Belum ada lagu yang tersedia'
+                      : 'Lagu tidak ditemukan'),
+                ),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _results.length,
+                  itemBuilder: (context, index) {
+                    final song = _results[index];
+                    final alreadyAdded =
+                        widget.existingSongIds.contains(song.songId);
+                    return ListTile(
+                      leading: const Icon(Icons.music_note_rounded,
+                          color: AppColors.primary),
+                      title: Text(song.title, maxLines: 1),
+                      subtitle:
+                          Text(song.artistName ?? 'Artis tidak diketahui'),
+                      trailing: alreadyAdded
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColors.textSecondary)
+                          : const Icon(Icons.add_rounded,
+                              color: AppColors.primary),
+                      enabled: !alreadyAdded,
+                      onTap: alreadyAdded
+                          ? null
+                          : () => Navigator.of(context).pop(song),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -6,6 +6,8 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../core/services/audio_handler.dart';
 import '../../widgets/opentune_ui.dart';
+import '../playlist/playlist_model.dart';
+import '../playlist/playlist_store.dart';
 
 class FullScreenPlayerScreen extends StatefulWidget {
   const FullScreenPlayerScreen({super.key});
@@ -15,7 +17,7 @@ class FullScreenPlayerScreen extends StatefulWidget {
 }
 
 class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
-  bool _isLiked = false;
+  final PlaylistStore _playlistStore = PlaylistStore.instance;
 
   Future<void> _showQueue() async {
     await showModalBottomSheet<void>(
@@ -202,21 +204,56 @@ class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
                                       ),
                                     ),
                                   ),
-                                  IconButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        _isLiked = !_isLiked;
-                                      });
+                                  StreamBuilder<MediaItem?>(
+                                    stream: openTuneAudioHandler.mediaItem,
+                                    builder: (context, snapshot) {
+                                      final item = snapshot.data;
+                                      final id = item?.id ?? '';
+                                      return AnimatedBuilder(
+                                        animation: _playlistStore,
+                                        builder: (context, _) {
+                                          final isLiked =
+                                              _playlistStore.isLiked(id);
+                                          return IconButton(
+                                            onPressed: item == null ||
+                                                    id.isEmpty
+                                                ? null
+                                                : () {
+                                                    final liked = _playlistStore
+                                                        .toggleLikedSong(
+                                                      Song(
+                                                        id: id,
+                                                        title: item.title,
+                                                        artist:
+                                                            item.artist ?? '',
+                                                      ),
+                                                    );
+                                                    ScaffoldMessenger.of(
+                                                        context)
+                                                      ..hideCurrentSnackBar()
+                                                      ..showSnackBar(SnackBar(
+                                                        content: Text(liked
+                                                            ? '"${item.title}" ditambahkan ke Lagu yang Disukai'
+                                                            : 'Lagu dihapus dari Lagu yang Disukai'),
+                                                        behavior:
+                                                            SnackBarBehavior
+                                                                .floating,
+                                                      ));
+                                                  },
+                                            icon: Icon(
+                                              isLiked
+                                                  ? Icons.favorite_rounded
+                                                  : Icons
+                                                      .favorite_border_rounded,
+                                              size: 25,
+                                              color: isLiked
+                                                  ? OpenTuneColors.purple
+                                                  : OpenTuneColors.muted,
+                                            ),
+                                          );
+                                        },
+                                      );
                                     },
-                                    icon: Icon(
-                                      _isLiked
-                                          ? Icons.favorite_rounded
-                                          : Icons.favorite_border_rounded,
-                                      size: 25,
-                                      color: _isLiked
-                                          ? OpenTuneColors.purple
-                                          : OpenTuneColors.muted,
-                                    ),
                                   ),
                                 ],
                               ),
@@ -403,7 +440,8 @@ class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
                                           _ => AudioServiceRepeatMode.none
                                         }),
                                         icon: Icon(
-                                            openTuneAudioHandler.player.loopMode ==
+                                            openTuneAudioHandler
+                                                        .player.loopMode ==
                                                     LoopMode.one
                                                 ? Icons.repeat_one_rounded
                                                 : Icons.repeat_rounded,
