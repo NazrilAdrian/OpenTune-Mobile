@@ -13,7 +13,7 @@ class GenreModel {
   final DateTime createdAt;
 
   factory GenreModel.fromJson(Map<String, dynamic> json) => GenreModel(
-        genreId: requiredInt(json, 'id'),
+        genreId: requiredInt(json, 'genre_id'),
         name: json['name'] as String,
         description: json['description'] as String?,
         createdAt: requiredTimestamp(json, 'created_at'),
