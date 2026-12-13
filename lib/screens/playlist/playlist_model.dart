@@ -17,8 +17,9 @@ class Song {
   final String title;
   final String artist;
   final String id;
+  final String? coverUrl;
 
-  const Song({required this.title, required this.artist, this.id = ''});
+  const Song({required this.title, required this.artist, this.id = '', this.coverUrl});
 }
 
 class Playlist {
@@ -30,11 +31,12 @@ class Playlist {
   final List<Song> songs;
 
   Playlist({
+    String? id,
     required this.name,
     required this.icon,
     required this.colors,
     List<Song>? songs,
-  })  : id = DateTime.now().microsecondsSinceEpoch.toString(),
+  })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         songs = songs ?? [];
 
   int get songCount => songs.length;

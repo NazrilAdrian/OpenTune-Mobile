@@ -7,6 +7,8 @@ import '../../features/song_artist_album/repositories/song_repository.dart';
 import '../../widgets/mini_player_bar.dart';
 import 'playlist_model.dart';
 import 'playlist_name_dialog.dart';
+import 'playlist_cover.dart';
+import 'playlist_repository.dart';
 import 'playlist_store.dart';
 
 /// Halaman isi playlist (tampilan seperti Spotify, dengan warna tema OpenTune).
@@ -17,11 +19,11 @@ class PlaylistDetailScreen extends StatefulWidget {
   final List<String> otherNames;
 
   /// Dipanggil setelah nama berhasil diubah.
-  final ValueChanged<String> onRename;
+  final Future<void> Function(String) onRename;
 
   /// Dipanggil setelah pengguna mengonfirmasi hapus. Halaman ini akan
   /// menutup dirinya sendiri setelahnya.
-  final VoidCallback onDelete;
+  final Future<void> Function() onDelete;
 
   const PlaylistDetailScreen({
     super.key,
@@ -54,11 +56,22 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       _showMessage('Lagu sudah ada di playlist');
       return;
     }
-    setState(() => _playlist.songs.add(Song(
-          id: '${selected.songId}',
-          title: selected.title,
-          artist: selected.artistName ?? '',
-        )));
+    final song = Song(
+      id: '${selected.songId}',
+      title: selected.title,
+      artist: selected.artistName ?? '',
+      coverUrl: PlaylistRepository()
+          .coverUrlForPath(selected.albumCoverPath ?? selected.coverPath),
+    );
+    try {
+      await PlaylistRepository().addSong(_playlist, song);
+      if (!mounted) return;
+      setState(() => _playlist.songs.add(song));
+      PlaylistStore.instance.notifyListeners();
+    } catch (error) {
+      _showMessage('Gagal menyimpan lagu ke playlist: $error');
+      return;
+    }
     _showMessage('"${selected.title}" ditambahkan ke playlist');
   }
 
@@ -104,10 +117,17 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     }
   }
 
-  void _removeSong(Song song) {
+  Future<void> _removeSong(Song song) async {
     final store = PlaylistStore.instance;
     final removesLike =
         _playlist.id == store.likedPlaylist?.id && store.isLiked(song.id);
+    if (!_playlist.songs.contains(song)) return;
+    try {
+      await PlaylistRepository().removeSong(_playlist, song);
+    } catch (error) {
+      _showMessage('Gagal menghapus lagu dari playlist: $error');
+      return;
+    }
     if (!store.removeSongFromPlaylist(_playlist, song)) return;
     setState(() {});
     _showMessage(removesLike
@@ -153,7 +173,13 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     );
 
     if (newName == null || !mounted) return;
-    widget.onRename(newName);
+    try {
+      await widget.onRename(newName);
+    } catch (error) {
+      _showMessage('Gagal menyimpan nama playlist: $error');
+      return;
+    }
+    if (!mounted) return;
     setState(() {});
 
     ScaffoldMessenger.of(context)
@@ -227,8 +253,12 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     );
 
     if (confirmed != true || !mounted) return;
-    widget.onDelete();
-    Navigator.of(context).pop();
+    try {
+      await widget.onDelete();
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      _showMessage('Gagal menghapus playlist: $error');
+    }
   }
 
   void _showMoreSheet() {
@@ -378,11 +408,6 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             height: 220,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: _playlist.colors,
-              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withAlpha(60),
@@ -391,10 +416,9 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 ),
               ],
             ),
-            child: Icon(
-              _playlist.icon,
-              size: 84,
-              color: Colors.white.withAlpha(220),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: PlaylistCover(playlist: _playlist),
             ),
           ),
         ),
@@ -672,14 +696,19 @@ class _SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
-      leading: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          gradient: LinearGradient(colors: colors),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: song.coverUrl == null || song.coverUrl!.isEmpty
+              ? _coverPlaceholder()
+              : Image.network(
+                  song.coverUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _coverPlaceholder(),
+                ),
         ),
-        child: Icon(icon, color: Colors.white.withAlpha(220), size: 24),
       ),
       title: Text(
         song.title,
@@ -708,6 +737,11 @@ class _SongTile extends StatelessWidget {
       onTap: onTap,
     );
   }
+
+  Widget _coverPlaceholder() => Container(
+        decoration: BoxDecoration(gradient: LinearGradient(colors: colors)),
+        child: Icon(icon, color: Colors.white.withAlpha(220), size: 24),
+      );
 }
 
 class _SongSearchSheet extends StatefulWidget {
