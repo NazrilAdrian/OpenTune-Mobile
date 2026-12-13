@@ -9,6 +9,7 @@ import '../../widgets/opentune_ui.dart';
 import '../playlist/playlist_model.dart';
 import '../playlist/playlist_repository.dart';
 import '../playlist/playlist_store.dart';
+import '../review/review_screen.dart';
 
 class FullScreenPlayerScreen extends StatefulWidget {
   const FullScreenPlayerScreen({super.key});
@@ -266,6 +267,33 @@ class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
                                             ),
                                           );
                                         },
+                                      );
+                                    },
+                                  ),
+                                  StreamBuilder<MediaItem?>(
+                                    stream: openTuneAudioHandler.mediaItem,
+                                    builder: (context, snapshot) {
+                                      final item = snapshot.data;
+                                      final songId = int.tryParse(item?.id ?? '');
+                                      return IconButton(
+                                        tooltip: 'Beri ulasan',
+                                        onPressed: item == null || songId == null
+                                            ? null
+                                            : () {
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute<void>(
+                                                    builder: (_) => ReviewScreen(
+                                                      songId: songId,
+                                                      songTitle: item.title,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                        icon: const Icon(
+                                          Icons.rate_review_outlined,
+                                          size: 23,
+                                          color: OpenTuneColors.muted,
+                                        ),
                                       );
                                     },
                                   ),
