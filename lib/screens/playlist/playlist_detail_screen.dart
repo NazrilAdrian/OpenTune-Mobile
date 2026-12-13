@@ -3,6 +3,7 @@ import 'package:audio_service/audio_service.dart';
 
 import '../../core/services/audio_handler.dart';
 import '../../features/auth/data/auth_profile_repository.dart';
+import '../../features/profile/data/models/user_model.dart';
 import '../../features/song_artist_album/models/song_model.dart';
 import '../../features/song_artist_album/repositories/song_repository.dart';
 import '../../widgets/mini_player_bar.dart';
@@ -40,14 +41,12 @@ class PlaylistDetailScreen extends StatefulWidget {
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   Playlist get _playlist => widget.playlist;
-  late final Future<String> _usernameFuture;
+  late final Future<UserModel?> _profileFuture;
 
   @override
   void initState() {
     super.initState();
-    _usernameFuture = AuthProfileRepository()
-        .getCurrentProfile()
-        .then((profile) => profile?.username.trim() ?? '');
+    _profileFuture = AuthProfileRepository().getCurrentProfile();
   }
 
   Future<void> _addSong() async {
@@ -85,7 +84,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     _showMessage('"${selected.title}" ditambahkan ke playlist');
   }
 
-  Future<void> _playPlaylist() async {
+  Future<void> _playPlaylist({bool shuffle = false}) async {
     if (_playlist.songs.isEmpty) {
       _showMessage('Playlist ini belum memiliki lagu');
       return;
@@ -102,6 +101,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
         _showMessage('Lagu di playlist tidak dapat ditemukan');
         return;
       }
+      if (shuffle) ordered.shuffle();
       await openTuneAudioHandler.setShuffleMode(AudioServiceShuffleMode.none);
       await openTuneAudioHandler.playSongs(ordered);
     } catch (error) {
@@ -153,21 +153,6 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
         content: Text(message),
         behavior: SnackBarBehavior.floating,
       ));
-  }
-
-  void _comingSoon(String feature) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.textPrimary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          content: Text('$feature segera hadir'),
-        ),
-      );
   }
 
   Future<void> _rename() async {
@@ -453,12 +438,14 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          FutureBuilder<String>(
-            future: _usernameFuture,
+          FutureBuilder<UserModel?>(
+            future: _profileFuture,
             builder: (context, snapshot) {
-              final username = snapshot.data?.isNotEmpty == true
-                  ? snapshot.data!
+              final profile = snapshot.data;
+              final username = profile?.username.trim().isNotEmpty == true
+                  ? profile!.username.trim()
                   : 'Pengguna';
+              final profilePicture = profile?.profilePicture;
               return Row(
                 children: [
                   Container(
@@ -469,18 +456,23 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Text(
-                      username.substring(0, 1).toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: ClipOval(
+                      child: profilePicture != null && profilePicture.isNotEmpty
+                          ? Image.network(
+                              profilePicture,
+                              width: 28,
+                              height: 28,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => _usernameInitial(username),
+                            )
+                          : _usernameInitial(username),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Text(
                     username,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 14,
@@ -514,25 +506,22 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     );
   }
 
+  Widget _usernameInitial(String username) => Center(
+        child: Text(
+          username.substring(0, 1).toUpperCase(),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+
   Widget _buildActionRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 16, 20, 0),
       child: Row(
         children: [
-          IconButton(
-            onPressed: () => _comingSoon('Unduh'),
-            icon: const Icon(Icons.download_for_offline_outlined),
-            iconSize: 28,
-            color: AppColors.textSecondary,
-            tooltip: 'Unduh',
-          ),
-          IconButton(
-            onPressed: () => _comingSoon('Bagikan'),
-            icon: const Icon(Icons.share_outlined),
-            iconSize: 26,
-            color: AppColors.textSecondary,
-            tooltip: 'Bagikan',
-          ),
           IconButton(
             onPressed: _showMoreSheet,
             icon: const Icon(Icons.more_vert_rounded),
@@ -542,7 +531,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
           ),
           const Spacer(),
           IconButton(
-            onPressed: () => _comingSoon('Acak'),
+            onPressed: () => _playPlaylist(shuffle: true),
             icon: const Icon(Icons.shuffle_rounded),
             iconSize: 28,
             color: AppColors.primary,
