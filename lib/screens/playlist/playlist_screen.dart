@@ -8,6 +8,8 @@ import '../../features/song_artist_album/repositories/song_repository.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_model.dart';
 import 'playlist_name_dialog.dart';
+import 'playlist_cover.dart';
+import 'playlist_repository.dart';
 import 'playlist_store.dart';
 
 class PlaylistScreen extends StatefulWidget {
@@ -22,6 +24,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   int _selectedFilter = 0;
 
   final PlaylistStore _store = PlaylistStore.instance;
+  final PlaylistRepository _repository = PlaylistRepository();
   List<Playlist> get _playlists => _store.playlists;
   String _query = '';
 
@@ -29,6 +32,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   void initState() {
     super.initState();
     _store.addListener(_onPlaylistsChanged);
+    _loadPlaylists();
+  }
+
+  Future<void> _loadPlaylists() async {
+    try {
+      final playlists = await _repository.getMyPlaylists();
+      if (mounted) _store.replaceAll(playlists);
+    } catch (error) {
+      if (mounted) _showMessage('Gagal memuat playlist: $error');
+    }
   }
 
   @override
@@ -51,14 +64,25 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (_) => PlaylistNameDialog(
-        existingNames: _playlists.map((p) => p.name).toList(),
+        existingNames: [
+          ..._playlists.map((p) => p.name),
+          PlaylistStore.likedPlaylistName,
+        ],
       ),
     );
 
     // Batal (null) -> kembali ke halaman seperti semula.
     if (name == null || !mounted) return;
 
-    _store.create(name);
+    try {
+      final playlist = await _repository.create(name);
+      if (!mounted) return;
+      _store.playlists.insert(0, playlist);
+      _store.notifyListeners();
+    } catch (error) {
+      if (mounted) _showMessage('Gagal menyimpan playlist: $error');
+      return;
+    }
 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -83,9 +107,15 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               .where((p) => p.id != playlist.id)
               .map((p) => p.name)
               .toList(),
-          onRename: (newName) => setState(() => playlist.name = newName),
-          onDelete: () {
+          onRename: (newName) async {
+            await _repository.rename(playlist, newName);
+            playlist.name = newName;
+            _store.notifyListeners();
+            if (mounted) setState(() {});
+          },
+          onDelete: () async {
             final name = playlist.name;
+            await _repository.delete(playlist);
             _store.removePlaylist(playlist);
             _showMessage('Playlist "$name" dihapus');
           },
@@ -545,22 +575,9 @@ class _PlaylistCard extends StatelessWidget {
                     Positioned.fill(
                       child: Hero(
                         tag: 'playlist-cover-${item.id}',
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: item.colors,
-                            ),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              item.icon,
-                              size: 44,
-                              color: Colors.white.withAlpha(220),
-                            ),
-                          ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: PlaylistCover(playlist: item),
                         ),
                       ),
                     ),

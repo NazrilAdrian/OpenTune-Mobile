@@ -9,6 +9,8 @@ import '../../../features/profile/data/models/user_model.dart';
 import '../../../navigation/custom_navbar.dart';
 import '../../../screens/auth/login_screen.dart';
 import '../../../screens/admin/admin_screen.dart';
+import '../../../screens/playlist/playlist_repository.dart';
+import '../../../screens/playlist/playlist_store.dart';
 import 'password_recovery_screen.dart';
 
 class AuthGate extends StatefulWidget {
@@ -91,6 +93,16 @@ class _AuthenticatedLandingState extends State<_AuthenticatedLanding> {
   void initState() {
     super.initState();
     _profileFuture = _repository.getCurrentProfile();
+    unawaited(_loadPlaylists());
+  }
+
+  Future<void> _loadPlaylists() async {
+    try {
+      final playlists = await PlaylistRepository().getMyPlaylists();
+      if (mounted) PlaylistStore.instance.replaceAll(playlists);
+    } catch (_) {
+      // The playlist screen reports load errors when the user opens it.
+    }
   }
 
   void _retry() {

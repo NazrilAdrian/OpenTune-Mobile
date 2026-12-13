@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/services/audio_handler.dart';
 import '../../widgets/opentune_ui.dart';
 import '../playlist/playlist_model.dart';
+import '../playlist/playlist_repository.dart';
 import '../playlist/playlist_store.dart';
 
 class FullScreenPlayerScreen extends StatefulWidget {
@@ -218,27 +219,40 @@ class _FullScreenPlayerScreenState extends State<FullScreenPlayerScreen> {
                                             onPressed: item == null ||
                                                     id.isEmpty
                                                 ? null
-                                                : () {
-                                                    final liked = _playlistStore
-                                                        .toggleLikedSong(
-                                                      Song(
-                                                        id: id,
-                                                        title: item.title,
-                                                        artist:
-                                                            item.artist ?? '',
-                                                      ),
+                                                : () async {
+                                                    final song = Song(
+                                                      id: id,
+                                                      title: item.title,
+                                                      artist: item.artist ?? '',
+                                                      coverUrl: PlaylistRepository()
+                                                          .coverUrlForPath(item.artUri?.toString()),
                                                     );
-                                                    ScaffoldMessenger.of(
-                                                        context)
-                                                      ..hideCurrentSnackBar()
-                                                      ..showSnackBar(SnackBar(
-                                                        content: Text(liked
+                                                    try {
+                                                      final result = await PlaylistRepository()
+                                                          .toggleLikedSong(song);
+                                                      _playlistStore.setLikedSong(
+                                                        song,
+                                                        result.liked,
+                                                        playlistId: result.playlistId,
+                                                      );
+                                                      ScaffoldMessenger.of(context)
+                                                        ..hideCurrentSnackBar()
+                                                        ..showSnackBar(SnackBar(
+                                                        content: Text(result.liked
                                                             ? '"${item.title}" ditambahkan ke Lagu yang Disukai'
                                                             : 'Lagu dihapus dari Lagu yang Disukai'),
                                                         behavior:
                                                             SnackBarBehavior
                                                                 .floating,
                                                       ));
+                                                    } catch (error) {
+                                                      ScaffoldMessenger.of(context)
+                                                        ..hideCurrentSnackBar()
+                                                        ..showSnackBar(SnackBar(
+                                                          content: Text('Gagal menyimpan Lagu yang Disukai: $error'),
+                                                          behavior: SnackBarBehavior.floating,
+                                                        ));
+                                                    }
                                                   },
                                             icon: Icon(
                                               isLiked

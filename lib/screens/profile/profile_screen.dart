@@ -146,7 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final playlists = snapshot.data ?? [];
         if (playlists.isEmpty) {
           return _buildActivityMessage(
-            'Belum ada playlist tersimpan. Modul Playlist saat ini masih menyimpan playlist sementara di aplikasi.',
+            'Belum ada playlist tersimpan.',
           );
         }
 

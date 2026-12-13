@@ -24,6 +24,20 @@ class PlaylistStore extends ChangeNotifier {
     return null;
   }
 
+  void replaceAll(List<Playlist> items) {
+    playlists
+      ..clear()
+      ..addAll(items);
+    _likedPlaylistId = null;
+    _likedSongIds.clear();
+    final liked = likedPlaylist;
+    if (liked != null) {
+      _likedPlaylistId = liked.id;
+      _likedSongIds.addAll(liked.songs.map(_songKey));
+    }
+    notifyListeners();
+  }
+
   bool isLiked(String id) => id.isNotEmpty && _likedSongIds.contains(id);
 
   Playlist create(String name, {List<Song> songs = const []}) {
@@ -57,6 +71,36 @@ class PlaylistStore extends ChangeNotifier {
       notifyListeners();
     }
     return true;
+  }
+
+  void setLikedSong(Song song, bool liked, {String? playlistId}) {
+    final id = _songKey(song);
+    var playlist = likedPlaylist;
+    if (liked) {
+      _likedSongIds.add(id);
+      if (playlist == null) {
+        final style = coverStyles[_createdCount++ % coverStyles.length];
+        playlist = Playlist(
+          id: playlistId,
+          name: likedPlaylistName,
+          icon: style.icon,
+          colors: style.colors,
+        );
+        playlists.insert(0, playlist);
+      }
+      _likedPlaylistId = playlist.id;
+      if (!playlist.songs.any((item) => _songKey(item) == id)) {
+        playlist.songs.add(song);
+      }
+    } else {
+      _likedSongIds.remove(id);
+      playlist?.songs.removeWhere((item) => _songKey(item) == id);
+      if (playlist != null && playlist.id == _likedPlaylistId) {
+        notifyListeners();
+        return;
+      }
+    }
+    notifyListeners();
   }
 
   bool removeSongFromPlaylist(Playlist playlist, Song song) {
