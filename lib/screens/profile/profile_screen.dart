@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import '../../core/services/audio_handler.dart';
 import '../../features/auth/data/auth_profile_repository.dart';
 import '../../features/profile/data/models/user_model.dart';
 import '../../features/profile/data/profile_activity_repository.dart';
 import '../../features/song_artist_album/models/song_model.dart';
 import '../../screens/playlist/playlist_cover.dart';
+import '../../screens/playlist/playlist_detail_screen.dart';
 import '../../screens/playlist/playlist_model.dart';
 import '../../screens/playlist/playlist_repository.dart';
+import '../../screens/playlist/playlist_store.dart';
+import '../../widgets/mini_player_bar.dart';
 import '../../widgets/profile_dropdown_button.dart';
 import '../../widgets/opentune_ui.dart';
 import 'edit_profile_screen.dart';
@@ -26,10 +30,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _playlistRepository = PlaylistRepository();
   late final Future<UserModel?> _profileFuture;
   late final Future<List<SongModel>> _recentlyPlayedFuture;
-  late final Future<List<Playlist>> _playlistsFuture;
+  late Future<List<Playlist>> _playlistsFuture;
+  List<SongModel>? _recentlyPlayedOverride;
   final _recentlyPlayedController = ScrollController();
   final _playlistsController = ScrollController();
   int _profileRefreshKey = 0;
+  int _recentPlaySelectionId = 0;
 
   @override
   void initState() {
@@ -83,7 +89,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             'Gagal memuat riwayat putar: ${snapshot.error}',
           );
         }
-        final songs = snapshot.data ?? [];
+        final songs = _recentlyPlayedOverride ?? snapshot.data ?? [];
         if (songs.isEmpty) {
           return _buildActivityMessage(
             'Belum ada riwayat putar. Putar lagu untuk mulai mengisi bagian ini.',
@@ -99,40 +105,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
             itemBuilder: (context, index) {
               final song = songs[index];
               final cover = song.coverPath ?? song.albumCoverPath ?? '';
-              return SizedBox(
-                width: 104,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SongCover(
-                      coverImage: cover,
-                      width: 104,
-                      height: 90,
-                      radius: 8,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      song.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F0F1A),
-                        fontFamily: 'Poppins',
+              return InkWell(
+                onTap: () => _playRecentlyPlayed(songs, index),
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 104,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SongCover(
+                        coverImage: cover,
+                        width: 104,
+                        height: 90,
+                        radius: 8,
                       ),
-                    ),
-                    Text(
-                      song.artistName ?? 'Unknown artist',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF6B7280),
-                        fontFamily: 'Poppins',
+                      const SizedBox(height: 6),
+                      Text(
+                        song.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F0F1A),
+                          fontFamily: 'Poppins',
+                        ),
                       ),
-                    ),
-                  ],
+                      Text(
+                        song.artistName ?? 'Unknown artist',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF6B7280),
+                          fontFamily: 'Poppins',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             },
@@ -172,39 +182,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
             separatorBuilder: (_, __) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
               final playlist = playlists[index];
-              return SizedBox(
-                width: 104,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 104,
-                      height: 90,
-                      child: PlaylistCover(playlist: playlist),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      playlist.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F0F1A),
-                        fontFamily: 'Poppins',
+              return InkWell(
+                onTap: () => _openPlaylist(playlist, playlists),
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 104,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 104,
+                        height: 90,
+                        child: PlaylistCover(playlist: playlist),
                       ),
-                    ),
-                    Text(
-                      '${playlist.songCount} songs',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF6B7280),
-                        fontFamily: 'Poppins',
+                      const SizedBox(height: 6),
+                      Text(
+                        playlist.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F0F1A),
+                          fontFamily: 'Poppins',
+                        ),
                       ),
-                    ),
-                  ],
+                      Text(
+                        '${playlist.songCount} songs',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF6B7280),
+                          fontFamily: 'Poppins',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             },
@@ -229,6 +243,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _playRecentlyPlayed(List<SongModel> songs, int index) async {
+    final song = songs[index];
+    final selectionId = ++_recentPlaySelectionId;
+    try {
+      await requestPlaybackNotificationPermission(context);
+      await openTuneAudioHandler.playSong(song);
+      if (!mounted || selectionId != _recentPlaySelectionId) return;
+      setState(() {
+        _recentlyPlayedOverride = [
+          song,
+          ...songs.where((item) => item.songId != song.songId),
+        ];
+      });
+    } catch (error) {
+      if (!mounted || selectionId != _recentPlaySelectionId) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Audio gagal diputar: $error')),
+      );
+    }
+  }
+
+  Future<void> _openPlaylist(
+      Playlist playlist, List<Playlist> playlists) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PlaylistDetailScreen(
+          playlist: playlist,
+          otherNames: playlists
+              .where((item) => item.id != playlist.id)
+              .map((item) => item.name)
+              .toList(),
+          onRename: (newName) async {
+            await _playlistRepository.rename(playlist, newName);
+            playlist.name = newName;
+            PlaylistStore.instance.replaceAll(playlists);
+          },
+          onDelete: () async {
+            await _playlistRepository.delete(playlist);
+            PlaylistStore.instance.removePlaylist(playlist);
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _playlistsFuture = _playlistRepository.getMyPlaylists();
+    });
   }
 
   Widget _buildMouseScrollableList({
@@ -325,6 +388,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: const SafeArea(
+        top: false,
+        child: MiniPlayerBar(),
+      ),
       body: FutureBuilder<UserModel?>(
         future: _profileFuture,
         builder: (context, snapshot) {
@@ -343,6 +410,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           }
           return SafeArea(
             child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: 30),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

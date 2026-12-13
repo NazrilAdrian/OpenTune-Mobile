@@ -60,6 +60,7 @@ class OpenTuneAudioHandler extends BaseAudioHandler
   StreamSubscription<bool>? _shuffleSubscription;
   StreamSubscription<LoopMode>? _loopSubscription;
   int? _lastRecordedSong;
+  int _playRequestId = 0;
   bool _updatingQueue = false;
   bool isMuted = false;
 
@@ -71,7 +72,9 @@ class OpenTuneAudioHandler extends BaseAudioHandler
         player.playbackEventStream.listen((_) => _broadcastState());
     _stateSubscription = player.playerStateStream.listen((state) {
       _broadcastState();
-      if (state.playing && player.processingState == ProcessingState.ready) {
+      if (!_updatingQueue &&
+          state.playing &&
+          player.processingState == ProcessingState.ready) {
         _recordCurrentPlay();
       }
     });
@@ -106,22 +109,41 @@ class OpenTuneAudioHandler extends BaseAudioHandler
 
   Future<void> playSongs(List<SongModel> songs, {int startIndex = 0}) async {
     if (songs.isEmpty || startIndex < 0 || startIndex >= songs.length) return;
+    final requestId = ++_playRequestId;
     await _ready;
+    if (requestId != _playRequestId) return;
+
     final items = songs.map(_media).toList();
-    queue.add(items);
     _lastRecordedSong = null;
+    _updatingQueue = true;
     try {
       await player.setAudioSources(
           songs
               .map((song) => AudioSource.uri(Uri.parse(song.filePath)))
               .toList(),
           initialIndex: startIndex);
+      if (requestId != _playRequestId) return;
+
+      queue.add(items);
       mediaItem.add(items[startIndex]);
-      await play();
     } catch (error, stack) {
+      if (requestId != _playRequestId) return;
       debugPrint('Audio playback failed: $error\n$stack');
       playbackState.add(playbackState.value.copyWith(errorMessage: '$error'));
       rethrow;
+    } finally {
+      if (requestId == _playRequestId) _updatingQueue = false;
+    }
+    if (requestId == _playRequestId) unawaited(_startPlayback(requestId));
+  }
+
+  Future<void> _startPlayback(int requestId) async {
+    try {
+      await play();
+    } catch (error, stack) {
+      if (requestId != _playRequestId) return;
+      debugPrint('Audio playback failed: $error\n$stack');
+      playbackState.add(playbackState.value.copyWith(errorMessage: '$error'));
     }
   }
 
