@@ -13,18 +13,6 @@ class ProfileArtistSummary {
   final String? imageUrl;
 }
 
-class ProfilePlaylistSummary {
-  const ProfilePlaylistSummary({
-    required this.name,
-    required this.songCount,
-    this.coverUrl,
-  });
-
-  final String name;
-  final int songCount;
-  final String? coverUrl;
-}
-
 class ProfileActivityRepository {
   Future<List<ProfileArtistSummary>> getTopArtistsThisMonth(
       {int limit = 10}) async {
@@ -90,26 +78,6 @@ class ProfileActivityRepository {
       if (songs.length == limit) break;
     }
     return songs;
-  }
-
-  Future<List<ProfilePlaylistSummary>> getMyPlaylists() async {
-    final userId = SupabaseConfig.client.auth.currentUser?.id;
-    if (userId == null) return [];
-
-    final rows = await SupabaseConfig.client
-        .from('playlists')
-        .select('name, cover, playlist_songs(song_id)')
-        .eq('user_id', userId)
-        .order('created_at', ascending: false);
-
-    return rows.map((row) {
-      final songs = row['playlist_songs'];
-      return ProfilePlaylistSummary(
-        name: row['name'] as String,
-        songCount: songs is List ? songs.length : 0,
-        coverUrl: row['cover'] as String?,
-      );
-    }).toList();
   }
 
   Map<String, dynamic>? _firstRelation(dynamic value) {

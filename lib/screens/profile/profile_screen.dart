@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import '../../features/auth/data/auth_profile_repository.dart';
 import '../../features/profile/data/models/user_model.dart';
 import '../../features/profile/data/profile_activity_repository.dart';
 import '../../features/song_artist_album/models/song_model.dart';
+import '../../screens/playlist/playlist_cover.dart';
+import '../../screens/playlist/playlist_model.dart';
+import '../../screens/playlist/playlist_repository.dart';
 import '../../widgets/profile_dropdown_button.dart';
 import '../../widgets/opentune_ui.dart';
 import 'edit_profile_screen.dart';
@@ -19,9 +23,12 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _repo = AuthProfileRepository();
   final _activityRepository = ProfileActivityRepository();
+  final _playlistRepository = PlaylistRepository();
   late final Future<UserModel?> _profileFuture;
   late final Future<List<SongModel>> _recentlyPlayedFuture;
-  late final Future<List<ProfilePlaylistSummary>> _playlistsFuture;
+  late final Future<List<Playlist>> _playlistsFuture;
+  final _recentlyPlayedController = ScrollController();
+  final _playlistsController = ScrollController();
   int _profileRefreshKey = 0;
 
   @override
@@ -29,7 +36,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _profileFuture = _repo.getCurrentProfile();
     _recentlyPlayedFuture = _activityRepository.getRecentlyPlayed();
-    _playlistsFuture = _activityRepository.getMyPlaylists();
+    _playlistsFuture = _playlistRepository.getMyPlaylists();
+  }
+
+  @override
+  void dispose() {
+    _recentlyPlayedController.dispose();
+    _playlistsController.dispose();
+    super.dispose();
   }
 
   Widget _buildInitialAvatar(String username, {double size = 88}) {
@@ -45,7 +59,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Text(
         initial,
         style: TextStyle(
-          color: Color(0xFF5634EC),
+          color: const Color(0xFF5634EC),
           fontSize: size * 0.5,
           fontWeight: FontWeight.w700,
           fontFamily: 'Poppins',
@@ -78,8 +92,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         return SizedBox(
           height: 140,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
+          child: _buildMouseScrollableList(
+            controller: _recentlyPlayedController,
             itemCount: songs.length,
             separatorBuilder: (_, __) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
@@ -129,7 +143,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildMyPlaylists() {
-    return FutureBuilder<List<ProfilePlaylistSummary>>(
+    return FutureBuilder<List<Playlist>>(
       future: _playlistsFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -152,8 +166,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         return SizedBox(
           height: 140,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
+          child: _buildMouseScrollableList(
+            controller: _playlistsController,
             itemCount: playlists.length,
             separatorBuilder: (_, __) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
@@ -163,19 +177,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: playlist.coverUrl == null ||
-                              playlist.coverUrl!.isEmpty
-                          ? _buildPlaylistCoverPlaceholder()
-                          : Image.network(
-                              playlist.coverUrl!,
-                              width: 104,
-                              height: 90,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  _buildPlaylistCoverPlaceholder(),
-                            ),
+                    SizedBox(
+                      width: 104,
+                      height: 90,
+                      child: PlaylistCover(playlist: playlist),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -226,14 +231,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildPlaylistCoverPlaceholder() {
-    return Container(
-      width: 104,
-      height: 90,
-      color: const Color(0xFFDDD6FE),
-      child: const Icon(
-        Icons.queue_music,
-        color: Color(0xFF7C3AED),
+  Widget _buildMouseScrollableList({
+    required ScrollController controller,
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+    required IndexedWidgetBuilder separatorBuilder,
+  }) {
+    return ScrollConfiguration(
+      behavior: const _ProfileScrollBehavior(),
+      child: Listener(
+        onPointerSignal: (event) {
+          if (event is! PointerScrollEvent || !controller.hasClients) return;
+          final delta = event.scrollDelta;
+          final offset = delta.dx.abs() > delta.dy.abs() ? delta.dx : delta.dy;
+          final position = controller.position;
+          controller.jumpTo(
+            (position.pixels + offset)
+                .clamp(
+                  position.minScrollExtent,
+                  position.maxScrollExtent,
+                )
+                .toDouble(),
+          );
+        },
+        child: ListView.separated(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          itemCount: itemCount,
+          separatorBuilder: separatorBuilder,
+          itemBuilder: itemBuilder,
+        ),
       ),
     );
   }
@@ -304,6 +331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
+
           if (snapshot.hasError) {
             return Center(
               child: Text('Gagal memuat profil: ${snapshot.error}'),
@@ -520,4 +548,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
+}
+
+class _ProfileScrollBehavior extends MaterialScrollBehavior {
+  const _ProfileScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        ...super.dragDevices,
+        PointerDeviceKind.mouse,
+      };
 }
