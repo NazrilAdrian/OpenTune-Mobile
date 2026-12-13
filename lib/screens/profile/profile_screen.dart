@@ -20,7 +20,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _repo = AuthProfileRepository();
   final _activityRepository = ProfileActivityRepository();
   late final Future<UserModel?> _profileFuture;
-  late final Future<List<ProfileArtistSummary>> _topArtistsFuture;
   late final Future<List<SongModel>> _recentlyPlayedFuture;
   late final Future<List<ProfilePlaylistSummary>> _playlistsFuture;
   int _profileRefreshKey = 0;
@@ -29,7 +28,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _profileFuture = _repo.getCurrentProfile();
-    _topArtistsFuture = _activityRepository.getTopArtistsThisMonth();
     _recentlyPlayedFuture = _activityRepository.getRecentlyPlayed();
     _playlistsFuture = _activityRepository.getMyPlaylists();
   }
@@ -53,98 +51,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           fontFamily: 'Poppins',
         ),
       ),
-    );
-  }
-
-  Widget _buildTopArtists() {
-    return FutureBuilder<List<ProfileArtistSummary>>(
-      future: _topArtistsFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SizedBox(
-            height: 92,
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        if (snapshot.hasError) {
-          return _buildActivityMessage(
-            'Gagal memuat top artist: ${snapshot.error}',
-          );
-        }
-        final artists = snapshot.data ?? [];
-        if (artists.isEmpty) {
-          return _buildActivityMessage(
-            'Belum ada lagu yang diputar bulan ini.',
-          );
-        }
-
-        return SizedBox(
-          height: 120,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: artists.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 16),
-            itemBuilder: (context, index) {
-              final artist = artists[index];
-              return SizedBox(
-                width: 82,
-                child: Column(
-                  children: [
-                    Container(
-                      width: 68,
-                      height: 68,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: ClipOval(
-                        child: artist.imageUrl == null ||
-                                artist.imageUrl!.isEmpty
-                            ? _buildInitialAvatar(artist.name, size: 68)
-                            : Image.network(
-                                artist.imageUrl!,
-                                width: 68,
-                                height: 68,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    _buildInitialAvatar(artist.name, size: 68),
-                              ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      artist.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F0F1A),
-                        fontFamily: 'Poppins',
-                      ),
-                    ),
-                    Text(
-                      '${artist.playCount} plays',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFF6B7280),
-                        fontFamily: 'Poppins',
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
     );
   }
 
@@ -537,42 +443,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  // ── 2. Top Artist This Month ───────────────────────────────────
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFF1F1F5)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.02),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Top artist this month',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF111827),
-                            fontFamily: 'Poppins',
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildTopArtists(),
-                      ],
-                    ),
-                  ),
-
-                  // ── 3. Recently Played Card ────────────────────────────────────
+                  // ── 2. Recently Played Card ────────────────────────────────────
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -607,7 +478,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  // ── 4. My Plasylist Card ───────────────────────────────────────
+                  // ── 3. My Playlist Card ────────────────────────────────────────
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
