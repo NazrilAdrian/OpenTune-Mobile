@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 
 import '../../core/services/audio_handler.dart';
+import '../../features/auth/data/auth_profile_repository.dart';
 import '../../features/song_artist_album/models/song_model.dart';
 import '../../features/song_artist_album/repositories/song_repository.dart';
 import '../../widgets/mini_player_bar.dart';
@@ -39,6 +40,15 @@ class PlaylistDetailScreen extends StatefulWidget {
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   Playlist get _playlist => widget.playlist;
+  late final Future<String> _usernameFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _usernameFuture = AuthProfileRepository()
+        .getCurrentProfile()
+        .then((profile) => profile?.username.trim() ?? '');
+  }
 
   Future<void> _addSong() async {
     final selected = await showModalBottomSheet<SongModel>(
@@ -443,36 +453,43 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'K',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
+          FutureBuilder<String>(
+            future: _usernameFuture,
+            builder: (context, snapshot) {
+              final username = snapshot.data?.isNotEmpty == true
+                  ? snapshot.data!
+                  : 'Pengguna';
+              return Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      username.substring(0, 1).toUpperCase(),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // TODO: ganti dengan nama pengguna yang sedang login.
-              const Text(
-                'Kamu',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+                  const SizedBox(width: 10),
+                  Text(
+                    username,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 10),
           Row(
